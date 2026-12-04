@@ -1,0 +1,11 @@
+name = "peerdsa-keep-alive"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+[triggers]
+# Runs every 8 minutes without GitHub Actions schedule throttling, keeping Render's
+# single free backend instance awake 24x7 (744h/month < 750h Render free quota).
+crons = ["*/8 * * * *"]
+
+[vars]
+TARGET_URL = "https://peerdsatracker.onrender.com/actuator/health"

@@ -166,6 +166,12 @@ app:
     rp-id: ${WEBAUTHN_RP_ID:}
     allowed-origins: ${WEBAUTHN_ALLOWED_ORIGINS:}
     challenge-ttl: ${WEBAUTHN_CHALLENGE_TTL:PT5M}
+  keep-alive:
+    # Self-ping through Render's external edge URL every 8 minutes while awake.
+    # Inactive locally when url is blank; on Render, RENDER_EXTERNAL_URL is injected automatically.
+    enabled: ${KEEP_ALIVE_ENABLED:true}
+    url: ${KEEP_ALIVE_URL:${RENDER_EXTERNAL_URL:}}
+    interval-ms: ${KEEP_ALIVE_INTERVAL_MS:480000}
   analytics:
     base-url: ${ANALYTICS_BASE_URL:http://localhost:8000}
     internal-token: ${INTERNAL_TOKEN:dev-internal-token}

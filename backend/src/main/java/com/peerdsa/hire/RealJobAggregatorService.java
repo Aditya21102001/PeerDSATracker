@@ -69,10 +69,17 @@ public class RealJobAggregatorService {
     }
 
     /**
-     * Seeds initial batch of real jobs if repository has no live API jobs.
+     * Seeds initial batch of real jobs asynchronously if repository has no live API jobs,
+     * keeping container startup non-blocking on external job boards.
      */
     @EventListener(ApplicationReadyEvent.class)
     public void onStartup() {
+        Thread thread = new Thread(this::bootstrapJobsIfEmpty, "job-bootstrap");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    void bootstrapJobsIfEmpty() {
         try {
             long existingRealJobs = jobRepo.countBySource("ARBEITNOW") + jobRepo.countBySource("REMOTIVE");
             if (existingRealJobs < 10) {

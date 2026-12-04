@@ -18,12 +18,12 @@ jobs:
       - name: Ping Backend Actuator Health
         run: |
           echo "Pinging Spring Boot backend actuator health..."
-          STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 45 https://peerdsatracker.onrender.com/actuator/health || true)
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 120 --retry 2 --retry-delay 5 https://peerdsatracker.onrender.com/actuator/health || true)
           echo "Backend /actuator/health response: $STATUS"
 
       - name: Ping Backend Meta Endpoint
         run: |
           echo "Pinging Spring Boot backend meta..."
-          STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 45 https://peerdsatracker.onrender.com/api/meta || true)
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 120 https://peerdsatracker.onrender.com/api/meta || true)
           echo "Backend /api/meta response: $STATUS"
 

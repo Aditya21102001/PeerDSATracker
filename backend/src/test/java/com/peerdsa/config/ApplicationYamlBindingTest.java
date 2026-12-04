@@ -245,6 +245,23 @@ class ApplicationYamlBindingTest {
         assertThat(webauthn.allowedOrigins()).isEmpty();
     }
 
+    @Test
+    void keepAlivePropertiesStayInertLocallyAndActivateWhenRenderExternalUrlIsSet() {
+        KeepAliveProperties local = bind("app.keep-alive", KeepAliveProperties.class);
+        assertThat(local.enabled()).isTrue();
+        assertThat(local.url()).isEmpty();
+        assertThat(local.targetUri()).isNull();
+        assertThat(local.intervalMs()).isEqualTo(480_000L);
+
+        StandardEnvironment render = loadApplicationYaml();
+        render.getPropertySources()
+                .addFirst(singleProperty("RENDER_EXTERNAL_URL", "https://peerdsatracker.onrender.com"));
+        KeepAliveProperties deployed =
+                Binder.get(render).bind("app.keep-alive", Bindable.of(KeepAliveProperties.class)).get();
+        assertThat(deployed.targetUri())
+                .hasToString("https://peerdsatracker.onrender.com/actuator/health");
+    }
+
     // ---------------------------------------------------------------------------- helpers
 
     private <T> T bind(String prefix, Class<T> type) {

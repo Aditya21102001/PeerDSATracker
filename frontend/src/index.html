@@ -118,12 +118,10 @@
       } catch (_) {
         /* private mode: fall through to the OS preference */
       }
-      // Immediately wake up the backend container on Render behind the scenes
+      // Immediately wake up the backend container on Render behind the scenes (single lightweight ping)
       try {
         if (typeof fetch !== 'undefined') {
           fetch('https://peerdsatracker.onrender.com/actuator/health', { mode: 'no-cors', cache: 'no-store' }).catch(function(){});
-          fetch('https://peerdsatracker.onrender.com/api/meta', { mode: 'no-cors', cache: 'no-store' }).catch(function(){});
-          fetch('/api/meta', { cache: 'no-store' }).catch(function(){});
         }
       } catch (_) {}
     })();

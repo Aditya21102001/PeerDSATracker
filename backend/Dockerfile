@@ -11,14 +11,16 @@ COPY pom.xml .
 RUN mvn -B -ntp dependency:go-offline
 
 COPY src ./src
-RUN mvn -B -ntp -DskipTests clean package
+RUN mvn -B -ntp -DskipTests clean package \
+    && java -Djarmode=tools -jar target/*.jar extract --destination /build/extracted --application-filename app.jar
 
 # -------------------------------------------------------------- runtime
 FROM eclipse-temurin:17-jre-jammy AS runtime
 WORKDIR /app
 
 RUN groupadd --system app && useradd --system --gid app app
-COPY --from=build /build/target/*.jar /app/app.jar
+# Extracted layout (app.jar + lib/*.jar) skips nested fat-JAR ZIP scanning on 0.1 CPU cold starts.
+COPY --from=build /build/extracted/ /app/
 USER app
 
 # -XX:+UseContainerSupport is on by default in Java 17, so the JVM already reads

@@ -3,7 +3,6 @@ import { Service, computed, inject, signal } from '@angular/core';
 import { Observable, Subscription, catchError, exhaustMap, of, tap, timeout, timer } from 'rxjs';
 import { isOffline } from '../http/backend-unavailable';
 import { Meta } from '../models/api.models';
-import { environment } from '../../../environments/environment';
 
 /**
  * `unknown`     nothing has answered yet this session.
@@ -82,15 +81,6 @@ export class BackendStatus {
    * Must never block bootstrap -- a backend that is down should still render a usable page.
    */
   probe(): void {
-    if (environment.apiOrigin && typeof fetch !== 'undefined') {
-      try {
-        fetch(`${environment.apiOrigin}/actuator/health`, { mode: 'no-cors' }).catch(() => {});
-        fetch(`${environment.apiOrigin}/api/meta`, { mode: 'no-cors' }).catch(() => {});
-      } catch {
-        /* Ignore environments without fetch */
-      }
-    }
-
     this.fetchMeta().subscribe((meta) => {
       if (!meta) {
         this.reportUnavailable();
