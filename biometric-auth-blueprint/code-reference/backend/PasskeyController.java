@@ -2,6 +2,7 @@ package com.peerdsa.auth.passkey;
 
 import com.peerdsa.auth.dto.AuthDtos.TokenResponse;
 import com.peerdsa.auth.passkey.PasskeyDtos.DeletePasskeyResponse;
+import com.peerdsa.auth.passkey.PasskeyDtos.LoginOptionsRequest;
 import com.peerdsa.auth.passkey.PasskeyDtos.LoginOptionsResponse;
 import com.peerdsa.auth.passkey.PasskeyDtos.LoginVerifyRequest;
 import com.peerdsa.auth.passkey.PasskeyDtos.PasskeyListResponse;
@@ -25,9 +26,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * WebAuthn / Passkey endpoints under /api/auth/passkeys.
+ * WebAuthn / Passkey endpoints under {@code /api/auth/passkeys}.
  *
- * /login/options and /login/verify are public so unauthenticated users can sign
+ * <p>{@code /login/options} and {@code /login/verify} are public so unauthenticated users can sign
  * in with biometrics or Conditional UI; registration and management require an active access token.
  */
 @RestController
@@ -56,8 +57,10 @@ public class PasskeyController {
     }
 
     @PostMapping("/login/options")
-    public LoginOptionsResponse loginOptions(HttpServletRequest request) {
-        return passkeys.authenticationOptions(requestOrigin(request), fallbackHost(request));
+    public LoginOptionsResponse loginOptions(
+            @RequestBody(required = false) LoginOptionsRequest body, HttpServletRequest request) {
+        boolean clientDeviceOnly = body != null && body.isClientDeviceOnly();
+        return passkeys.authenticationOptions(clientDeviceOnly, requestOrigin(request), fallbackHost(request));
     }
 
     @PostMapping("/login/verify")
@@ -100,29 +103,28 @@ public class PasskeyController {
                             ? uri.getScheme() + "://" + uri.getHost() + ":" + port
                             : uri.getScheme() + "://" + uri.getHost();
                 }
-            } catch (IllegalArgumentException ignored) {}
+            } catch (IllegalArgumentException ignored) {
+                // Fall back to forwarded host below.
+            }
         }
         return null;
     }
 
     private static String fallbackHost(HttpServletRequest request) {
-        String host = request.getHeader("X-Forwarded-Host");
-        if (host != null && !host.isBlank()) {
-            return host.split(",")[0].trim();
+        String forwardedHost = request.getHeader("X-Forwarded-Host");
+        if (forwardedHost != null && !forwardedHost.isBlank()) {
+            return forwardedHost;
         }
-        return request.getServerName();
+        return request.getHeader("Host");
     }
 
     private static String userAgent(HttpServletRequest request) {
-        String ua = request.getHeader("User-Agent");
-        return ua != null ? ua : "Unknown";
+        return request.getHeader("User-Agent");
     }
 
     private static String clientIp(HttpServletRequest request) {
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            return xff.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
+        String forwarded = request.getHeader("X-Forwarded-For");
+        return forwarded != null ? forwarded.split(",")[0].trim() : request.getRemoteAddr();
     }
 }
+

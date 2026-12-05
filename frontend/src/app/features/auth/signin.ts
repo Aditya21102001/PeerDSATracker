@@ -281,6 +281,14 @@ export class Signin {
   }
 
   private passkeyErrorMessage(err: unknown): string {
+    if (err instanceof DOMException) {
+      if (err.name === 'SecurityError') {
+        return 'Biometric sign-in requires a trusted HTTPS origin matching this site.';
+      }
+      if (err.name === 'NotSupportedError') {
+        return 'This browser does not support device biometric verification.';
+      }
+    }
     const status = (err as { status?: number })?.status;
     if (status === 404) {
       return 'That passkey is no longer registered on this account. Try another passkey or sign in with your password.';

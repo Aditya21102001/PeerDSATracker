@@ -36,6 +36,7 @@ public final class PasskeyDtos {
             boolean requireResidentKey,
             String userVerification) {}
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record CreationOptionsPublicKey(
             String challenge,
             RpInfo rp,
@@ -44,7 +45,8 @@ public final class PasskeyDtos {
             long timeout,
             List<CredentialDescriptor> excludeCredentials,
             AuthenticatorSelection authenticatorSelection,
-            String attestation) {}
+            String attestation,
+            List<String> hints) {}
 
     public record RegisterOptionsResponse(String challengeId, CreationOptionsPublicKey publicKey) {}
 
@@ -53,12 +55,21 @@ public final class PasskeyDtos {
             @NotNull JsonNode credential,
             @Size(max = 80) String name) {}
 
+    /** Optional client preferences for authentication ceremony options. */
+    public record LoginOptionsRequest(Boolean clientDeviceOnly) {
+        public boolean isClientDeviceOnly() {
+            return Boolean.TRUE.equals(clientDeviceOnly);
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record RequestOptionsPublicKey(
             String challenge,
             String rpId,
             long timeout,
             List<CredentialDescriptor> allowCredentials,
-            String userVerification) {}
+            String userVerification,
+            List<String> hints) {}
 
     public record LoginOptionsResponse(String challengeId, RequestOptionsPublicKey publicKey) {}
 

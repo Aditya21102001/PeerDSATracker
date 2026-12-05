@@ -128,7 +128,9 @@ describe('PasskeyService', () => {
     const signInPromise = service.signInWithPasskey();
 
     await vi.waitFor(() => {
-      http.expectOne('/api/auth/passkeys/login/options').flush({
+      const optReq = http.expectOne('/api/auth/passkeys/login/options');
+      expect(optReq.request.body).toEqual({ clientDeviceOnly: true });
+      optReq.flush({
         challengeId: 'ch-login',
         publicKey: { challenge: 'xyz', rpId: 'auth.peerdsa.test', allowCredentials: [] },
       });
@@ -215,7 +217,9 @@ describe('PasskeyService', () => {
     const conditionalPromise = service.startConditionalUi();
 
     await vi.waitFor(() => {
-      http.expectOne('/api/auth/passkeys/login/options').flush({
+      const optReq = http.expectOne('/api/auth/passkeys/login/options');
+      expect(optReq.request.body).toEqual({ clientDeviceOnly: false });
+      optReq.flush({
         challengeId: 'ch-cond',
         publicKey: { challenge: 'xyz', rpId: 'localhost', allowCredentials: [] },
       });

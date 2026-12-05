@@ -83,7 +83,7 @@ type Proof = 'password' | 'code';
             <button
               type="button"
               class="btn btn-sm"
-              [disabled]="passkeyBusy()"
+              [disabled]="passkeyBusy() || !platformSupported()"
               (click)="addPasskey(true)"
             >
               {{ passkeyBusy() ? 'Waiting…' : (hasPasskeys() ? 'Add Another Device (Face ID / Fingerprint)' : 'Enable Face ID / Fingerprint') }}
@@ -97,6 +97,11 @@ type Proof = 'password' | 'code';
               Add Security Key / Passkey
             </button>
           </div>
+          @if (!platformSupported()) {
+            <p class="field-hint">
+              No built-in Face ID or fingerprint sensor was reported on this browser — use Add Security Key / Passkey or enable Windows Hello / device screen lock.
+            </p>
+          }
 
           @if (passkeyNotice()) {
             <p class="sent" role="status">{{ passkeyNotice() }}</p>
@@ -330,6 +335,7 @@ export class Security {
   protected readonly demoCode = signal<string | null>(null);
 
   protected readonly passkeySupported = signal(false);
+  protected readonly platformSupported = signal(true);
   protected readonly passkeyLoading = signal(false);
   protected readonly passkeyBusy = signal(false);
   protected readonly passkeyError = signal<string | null>(null);
@@ -446,6 +452,7 @@ export class Security {
     if (!caps.webAuthnSupported) {
       return;
     }
+    this.platformSupported.set(caps.platformAuthenticator);
     this.passkeySupported.set(true);
     await this.refreshPasskeys();
   }

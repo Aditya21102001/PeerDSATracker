@@ -2,6 +2,7 @@ package com.peerdsa.auth.passkey;
 
 import com.peerdsa.auth.dto.AuthDtos.TokenResponse;
 import com.peerdsa.auth.passkey.PasskeyDtos.DeletePasskeyResponse;
+import com.peerdsa.auth.passkey.PasskeyDtos.LoginOptionsRequest;
 import com.peerdsa.auth.passkey.PasskeyDtos.LoginOptionsResponse;
 import com.peerdsa.auth.passkey.PasskeyDtos.LoginVerifyRequest;
 import com.peerdsa.auth.passkey.PasskeyDtos.PasskeyListResponse;
@@ -56,8 +57,10 @@ public class PasskeyController {
     }
 
     @PostMapping("/login/options")
-    public LoginOptionsResponse loginOptions(HttpServletRequest request) {
-        return passkeys.authenticationOptions(requestOrigin(request), fallbackHost(request));
+    public LoginOptionsResponse loginOptions(
+            @RequestBody(required = false) LoginOptionsRequest body, HttpServletRequest request) {
+        boolean clientDeviceOnly = body != null && body.isClientDeviceOnly();
+        return passkeys.authenticationOptions(clientDeviceOnly, requestOrigin(request), fallbackHost(request));
     }
 
     @PostMapping("/login/verify")

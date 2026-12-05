@@ -70,7 +70,9 @@ export class PasskeyService {
     if (typeof pkc.getClientCapabilities === 'function') {
       try {
         const caps = await pkc.getClientCapabilities();
-        const platform = Boolean(caps['userVerifyingPlatformAuthenticator']);
+        const platform = Boolean(
+          caps['userVerifyingPlatformAuthenticator'] || caps['passkeyPlatformAuthenticator'],
+        );
         const conditional = Boolean(caps['conditionalGet']);
         return {
           webAuthnSupported: true,
@@ -172,12 +174,14 @@ export class PasskeyService {
     return res;
   }
 
-  /** Explicit passkey / biometric sign-in button handler. Aborts any active Conditional UI request first. */
+  /** Explicit biometric / passkey sign-in button handler. Prioritizes client-device sensor and aborts Conditional UI first. */
   async signInWithPasskey(): Promise<Me> {
     this.abortConditionalUi();
 
     const challenge = await firstValueFrom(
-      this.http.post<PasskeyChallengeResponse<ServerRequestOptions>>('/api/auth/passkeys/login/options', {}),
+      this.http.post<PasskeyChallengeResponse<ServerRequestOptions>>('/api/auth/passkeys/login/options', {
+        clientDeviceOnly: true,
+      }),
     );
 
     const pkc = window.PublicKeyCredential as WebAuthnPublicKeyCredential;
@@ -214,7 +218,7 @@ export class PasskeyService {
       const challenge = await firstValueFrom(
         this.http.post<PasskeyChallengeResponse<ServerRequestOptions>>(
           '/api/auth/passkeys/login/options',
-          {},
+          { clientDeviceOnly: false },
         ),
       );
 

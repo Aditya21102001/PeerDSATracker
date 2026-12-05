@@ -66,6 +66,8 @@ import tools.jackson.databind.ObjectMapper;
 public class PasskeyService {
 
     private static final String USER_VERIFICATION_PREFERRED = "preferred";
+    private static final String USER_VERIFICATION_REQUIRED = "required";
+    private static final List<String> HINT_CLIENT_DEVICE = List.of("client-device");
     private static final String DEVICE_MULTI = "multiDevice";
     private static final String DEVICE_SINGLE = "singleDevice";
     private static final Base64.Encoder B64U_ENC = Base64.getUrlEncoder().withoutPadding();
@@ -131,13 +133,15 @@ public class PasskeyService {
         String challengeB64 = B64U_ENC.encodeToString(challengeBytes);
         String challengeId = UUID.randomUUID().toString();
 
+        String expectedUv = promotion ? USER_VERIFICATION_REQUIRED : USER_VERIFICATION_PREFERRED;
+
         challengeRepo.save(new PasskeyChallenge(
                 challengeId,
                 user.getId(),
                 passkeyUserId,
                 challengeB64,
                 PasskeyChallenge.CEREMONY_REGISTRATION,
-                USER_VERIFICATION_PREFERRED,
+                expectedUv,
                 ctx.rpId(),
                 ctx.origin(),
                 now.plus(properties.challengeTtl())));
@@ -165,8 +169,9 @@ public class PasskeyService {
                         promotion ? "platform" : null,
                         "required",
                         true,
-                        USER_VERIFICATION_PREFERRED),
-                "none");
+                        expectedUv),
+                "none",
+                promotion ? HINT_CLIENT_DEVICE : null);
 
         return new RegisterOptionsResponse(challengeId, publicKey);
     }
@@ -248,6 +253,17 @@ public class PasskeyService {
     /** Generates discoverable-credential request options for sign-in (modal & Conditional UI). */
     @Transactional
     public LoginOptionsResponse authenticationOptions(String requestOrigin, String fallbackHost) {
+        return authenticationOptions(false, requestOrigin, fallbackHost);
+    }
+
+    /**
+     * Generates discoverable-credential request options for sign-in. When {@code clientDeviceOnly}
+     * is {@code true} (explicit biometric button click), requires user verification and hints
+     * {@code ["client-device"]} so the browser prioritizes the local fingerprint / Face ID sensor.
+     */
+    @Transactional
+    public LoginOptionsResponse authenticationOptions(
+            boolean clientDeviceOnly, String requestOrigin, String fallbackHost) {
         OriginContext ctx = resolveCeremonyOrigin(requestOrigin, fallbackHost);
         Instant now = Instant.now();
         challengeRepo.deleteExpired(now);
@@ -255,6 +271,7 @@ public class PasskeyService {
         byte[] challengeBytes = randomBytes(32);
         String challengeB64 = B64U_ENC.encodeToString(challengeBytes);
         String challengeId = UUID.randomUUID().toString();
+        String expectedUv = clientDeviceOnly ? USER_VERIFICATION_REQUIRED : USER_VERIFICATION_PREFERRED;
 
         challengeRepo.save(new PasskeyChallenge(
                 challengeId,
@@ -262,7 +279,7 @@ public class PasskeyService {
                 null,
                 challengeB64,
                 PasskeyChallenge.CEREMONY_AUTHENTICATION,
-                USER_VERIFICATION_PREFERRED,
+                expectedUv,
                 ctx.rpId(),
                 ctx.origin(),
                 now.plus(properties.challengeTtl())));
@@ -272,7 +289,8 @@ public class PasskeyService {
                 ctx.rpId(),
                 properties.challengeTtl().toMillis(),
                 List.of(),
-                USER_VERIFICATION_PREFERRED);
+                expectedUv,
+                clientDeviceOnly ? HINT_CLIENT_DEVICE : null);
 
         return new LoginOptionsResponse(challengeId, publicKey);
     }

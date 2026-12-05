@@ -156,6 +156,8 @@ class PasskeyServiceTest {
         assertThat(regOptions.publicKey().authenticatorSelection().residentKey()).isEqualTo("required");
         assertThat(regOptions.publicKey().authenticatorSelection().requireResidentKey()).isTrue();
         assertThat(regOptions.publicKey().authenticatorSelection().authenticatorAttachment()).isEqualTo("platform");
+        assertThat(regOptions.publicKey().authenticatorSelection().userVerification()).isEqualTo("required");
+        assertThat(regOptions.publicKey().hints()).containsExactly("client-device");
 
         // 2. Synthesize authenticator key pair & attestation response
         KeyPair kp = generateEcKeyPair();
@@ -187,13 +189,21 @@ class PasskeyServiceTest {
         // 4. Subsequent registration options include existing credential in excludeCredentials
         RegisterOptionsResponse secondOptions = passkeyService.registrationOptions(user, false, ORIGIN, RP_ID);
         assertThat(secondOptions.publicKey().authenticatorSelection().authenticatorAttachment()).isNull();
+        assertThat(secondOptions.publicKey().authenticatorSelection().userVerification()).isEqualTo("preferred");
+        assertThat(secondOptions.publicKey().hints()).isNull();
         assertThat(secondOptions.publicKey().excludeCredentials()).hasSize(1);
         assertThat(secondOptions.publicKey().excludeCredentials().get(0).id()).isEqualTo(credIdB64);
 
-        // 5. Authentication options & assertion verification
-        LoginOptionsResponse loginOptions = passkeyService.authenticationOptions(ORIGIN, RP_ID);
+        // 5. Authentication options & assertion verification (biometric button prefers client-device + UV required)
+        LoginOptionsResponse loginOptions = passkeyService.authenticationOptions(true, ORIGIN, RP_ID);
         assertThat(loginOptions.publicKey().rpId()).isEqualTo(RP_ID);
         assertThat(loginOptions.publicKey().allowCredentials()).isEmpty();
+        assertThat(loginOptions.publicKey().userVerification()).isEqualTo("required");
+        assertThat(loginOptions.publicKey().hints()).containsExactly("client-device");
+
+        LoginOptionsResponse conditionalOptions = passkeyService.authenticationOptions(false, ORIGIN, RP_ID);
+        assertThat(conditionalOptions.publicKey().userVerification()).isEqualTo("preferred");
+        assertThat(conditionalOptions.publicKey().hints()).isNull();
 
         byte[] userHandleBytes = Base64.getUrlDecoder().decode(regOptions.publicKey().user().id());
         JsonNode assertionJson = buildAssertionResponseJson(
