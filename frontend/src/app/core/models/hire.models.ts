@@ -111,3 +111,26 @@ export interface SyncRealJobsResult {
   sourceSummary: string;
   message: string;
 }
+
+export interface AgentStatus {
+  lastScanAt: string | null;
+  lastScanSummary: string;
+  liveOpeningsCount: number;
+  sources: string[];
+  targetStacks: string[];
+}
+
+export interface VerifyApplyUrlResult {
+  jobId: number;
+  url: string;
+  reachable: boolean;
+  statusCode: number;
+  message: string;
+}
+
+export type OpportunityAgentEvent =
+  | { type: 'status'; source: string; message: string }
+  | { type: 'job'; job: JobOpening }
+  | { type: 'source_done'; source: string; found: number }
+  | { type: 'done'; newlyFetched: number; sourceSummary: string; scannedAt: string; message: string }
+  | { type: 'error'; message: string };

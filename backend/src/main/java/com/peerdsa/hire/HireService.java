@@ -1,6 +1,7 @@
 package com.peerdsa.hire;
 
 import com.peerdsa.chat.OpenRouterClient;
+import com.peerdsa.hire.HireDtos.AgentStatusDto;
 import com.peerdsa.hire.HireDtos.ApplyAllResult;
 import com.peerdsa.hire.HireDtos.CandidateProfileDto;
 import com.peerdsa.hire.HireDtos.ExtractedProfileDto;
@@ -8,6 +9,7 @@ import com.peerdsa.hire.HireDtos.JobApplicationDto;
 import com.peerdsa.hire.HireDtos.JobOpeningDto;
 import com.peerdsa.hire.HireDtos.SaveCandidateProfileRequest;
 import com.peerdsa.hire.HireDtos.SyncRealJobsResult;
+import com.peerdsa.hire.HireDtos.VerifyApplyUrlResult;
 import com.peerdsa.mail.BrevoMailClient;
 import com.peerdsa.user.User;
 import com.peerdsa.user.UserRepository;
@@ -517,36 +519,8 @@ public class HireService {
 
         List<JobOpeningDto> results = new ArrayList<>();
         for (JobOpening job : allJobs) {
-            MatchAnalysis analysis = computeMatch(profile, user, job);
             JobApplication app = appByJobId.get(job.getId());
-            boolean isApplied = app != null;
-            String status = app != null ? app.getStatus() : null;
-            Instant appliedAt = app != null ? app.getAppliedAt() : null;
-
-            results.add(new JobOpeningDto(
-                    job.getId(),
-                    job.getTitle(),
-                    job.getCompany(),
-                    job.getCompanyLogoUrl(),
-                    job.getLocation(),
-                    job.getExperienceMin(),
-                    job.getExperienceMax(),
-                    job.getSalaryRange(),
-                    job.getJobType(),
-                    job.getWorkplaceType(),
-                    job.getRequiredSkills(),
-                    job.getDescription(),
-                    job.getExternalApplyUrl(),
-                    job.getContactEmail(),
-                    job.getSource(),
-                    job.getApplyType(),
-                    job.getPostedAt(),
-                    analysis.score(),
-                    analysis.matchingSkills(),
-                    analysis.missingSkills(),
-                    isApplied,
-                    status,
-                    appliedAt));
+            results.add(scoreJobForCandidate(profile, user, job, app));
         }
 
         // Sort: Non-applied first, then highest match score, then most recent
@@ -556,6 +530,49 @@ public class HireService {
                 .thenComparing(JobOpeningDto::postedAt, Comparator.reverseOrder()));
 
         return results;
+    }
+
+    /** Scores a single job opening against a user's profile/DSA progress for live SSE streaming. */
+    @Transactional(readOnly = true)
+    public JobOpeningDto scoreJobForUser(Long userId, JobOpening job) {
+        User user = users.findById(userId).orElseThrow(
+                () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+        CandidateProfile profile = profiles.findByUserId(userId).orElse(null);
+        JobApplication app = applications.findByUserIdAndJobId(userId, job.getId()).orElse(null);
+        return scoreJobForCandidate(profile, user, job, app);
+    }
+
+    private JobOpeningDto scoreJobForCandidate(
+            CandidateProfile profile, User user, JobOpening job, JobApplication app) {
+        MatchAnalysis analysis = computeMatch(profile, user, job);
+        boolean isApplied = app != null;
+        String status = app != null ? app.getStatus() : null;
+        Instant appliedAt = app != null ? app.getAppliedAt() : null;
+
+        return new JobOpeningDto(
+                job.getId(),
+                job.getTitle(),
+                job.getCompany(),
+                job.getCompanyLogoUrl(),
+                job.getLocation(),
+                job.getExperienceMin(),
+                job.getExperienceMax(),
+                job.getSalaryRange(),
+                job.getJobType(),
+                job.getWorkplaceType(),
+                job.getRequiredSkills(),
+                job.getDescription(),
+                job.getExternalApplyUrl(),
+                job.getContactEmail(),
+                job.getSource(),
+                job.getApplyType(),
+                job.getPostedAt(),
+                analysis.score(),
+                analysis.matchingSkills(),
+                analysis.missingSkills(),
+                isApplied,
+                status,
+                appliedAt);
     }
 
     /**
@@ -633,20 +650,54 @@ public class HireService {
     }
 
     /**
-     * Fetches fresh, authentic live engineering openings from Arbeitnow & Remotive.
+     * Runs the real-time Opportunity Agent across Greenhouse ATS, Arbeitnow, Remotive, Jobicy,
+     * and Himalayas for Java, Angular, Spring Boot, and Microservices openings.
      */
-    @Transactional
     public SyncRealJobsResult syncRealJobs() {
+        return syncRealJobs(RealJobAggregatorService.DEFAULT_TARGET_STACKS);
+    }
+
+    public SyncRealJobsResult syncRealJobs(List<String> targetStacks) {
         int added = 0;
+        String summary = "Greenhouse, Arbeitnow, Remotive, Jobicy & Himalayas";
         if (realJobAggregator != null) {
-            added = realJobAggregator.syncAllRealJobs();
+            RealJobAggregatorService.AgentScanResult scan =
+                    realJobAggregator.scanOpportunities(targetStacks, null);
+            added = scan.newlyFetched();
+            summary = scan.sourceSummary();
         }
-        long totalActive = jobs.count();
-        String summary = "Arbeitnow & Remotive Live Feeds";
+        long totalActive = jobs.findByIsActiveTrueOrderByPostedAtDesc().size();
         String message = added > 0
-                ? String.format("Fetched %d fresh real-world engineering openings from %s!", added, summary)
-                : String.format("All real-world job postings are up to date (%d active roles).", totalActive);
+                ? String.format("Agent discovered %d live real-URL openings from %s!", added, summary)
+                : String.format("All live stack postings are up to date (%d active roles).", totalActive);
         return new SyncRealJobsResult(added, (int) totalActive, summary, message);
+    }
+
+    @Transactional(readOnly = true)
+    public AgentStatusDto getAgentStatus() {
+        long liveCount = jobs.countBySourceNotAndIsActiveTrue("MANUAL");
+        Instant lastScan = realJobAggregator != null ? realJobAggregator.getLastScanAt() : null;
+        String summary = realJobAggregator != null
+                ? realJobAggregator.getLastScanSummary()
+                : "Agent ready";
+        return new AgentStatusDto(
+                lastScan,
+                summary,
+                liveCount,
+                RealJobAggregatorService.ACTIVE_SOURCE_LABELS,
+                RealJobAggregatorService.DEFAULT_TARGET_STACKS);
+    }
+
+    public VerifyApplyUrlResult verifyApplyUrl(Long jobId) {
+        JobOpening job = jobs.findById(jobId).orElseThrow(
+                () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job opening not found"));
+        if (realJobAggregator == null) {
+            return new VerifyApplyUrlResult(
+                    jobId, job.getExternalApplyUrl(), true, 200, "URL verifier unavailable");
+        }
+        RealJobAggregatorService.UrlProbeOutcome outcome = realJobAggregator.verifyApplyUrl(job);
+        return new VerifyApplyUrlResult(
+                jobId, job.getExternalApplyUrl(), outcome.reachable(), outcome.statusCode(), outcome.message());
     }
 
     private void dispatchRealtimeApplication(

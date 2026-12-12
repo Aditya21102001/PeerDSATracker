@@ -172,6 +172,13 @@ app:
     enabled: ${KEEP_ALIVE_ENABLED:true}
     url: ${KEEP_ALIVE_URL:${RENDER_EXTERNAL_URL:}}
     interval-ms: ${KEEP_ALIVE_INTERVAL_MS:480000}
+  hire:
+    agent:
+      # Scans Greenhouse ATS, Arbeitnow, Remotive, Jobicy, and Himalayas for Java, Angular,
+      # Spring Boot, and Microservices openings every 30 minutes in the background.
+      enabled: ${HIRE_AGENT_ENABLED:true}
+      interval-ms: ${HIRE_AGENT_INTERVAL_MS:1800000}
+      initial-delay-ms: ${HIRE_AGENT_INITIAL_DELAY_MS:120000}
   analytics:
     base-url: ${ANALYTICS_BASE_URL:http://localhost:8000}
     internal-token: ${INTERNAL_TOKEN:dev-internal-token}

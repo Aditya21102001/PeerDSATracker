@@ -383,5 +383,50 @@ describe('HirePage — Naukri-style Career Portal & 1-Click Auto Apply', () => {
     const targetUrl = (component as any).getDirectJobOpeningUrl(amazonJob);
     expect(targetUrl).toBe('https://www.amazon.jobs/en/search?base_query=Software+Development+Engineer&loc_query=India');
   });
+
+  it('preserves exact externalApplyUrl for live-ingested jobs and filters by stack and liveOnly', () => {
+    const liveGreenhouseJob: JobOpening = {
+      id: 42,
+      title: 'Senior Java & Spring Boot Microservices Engineer',
+      company: 'Elastic',
+      companyLogoUrl: '',
+      location: 'Remote - India',
+      workplaceType: 'REMOTE',
+      jobType: 'FULL_TIME',
+      experienceMin: 3,
+      experienceMax: 7,
+      salaryRange: 'Competitive / ATS Listed',
+      requiredSkills: 'Java, Spring Boot, Microservices',
+      description: 'Build distributed search APIs in Java and Spring Boot.',
+      externalApplyUrl: 'https://jobs.elastic.co/jobs?gh_jid=8330343',
+      source: 'GREENHOUSE:ELASTIC',
+      postedAt: '2026-12-12T04:00:00Z',
+      matchScore: 92,
+      matchingSkills: ['Java', 'Spring Boot'],
+      missingSkills: ['Microservices'],
+      isApplied: false,
+      applicationStatus: null,
+      appliedAt: null,
+    };
+
+    expect((component as any).getDirectJobOpeningUrl(liveGreenhouseJob)).toBe(
+      'https://jobs.elastic.co/jobs?gh_jid=8330343',
+    );
+
+    (component as any).jobs.set([...(component as any).jobs(), liveGreenhouseJob]);
+    (component as any).liveOnlyFilter.set(true);
+    fixture.detectChanges();
+
+    const liveOnly = (component as any).filteredJobs();
+    expect(liveOnly.length).toBe(1);
+    expect(liveOnly[0].id).toBe(42);
+
+    (component as any).liveOnlyFilter.set(false);
+    (component as any).selectedStacks.set(['angular']);
+    fixture.detectChanges();
+
+    const angularOnly = (component as any).filteredJobs();
+    expect(angularOnly.every((j: JobOpening) => /angular/i.test(j.requiredSkills + j.title + j.description))).toBe(true);
+  });
 });
 

@@ -9,4 +9,5 @@ public interface JobOpeningRepository extends JpaRepository<JobOpening, Long> {
     List<JobOpening> findByIsActiveTrueOrderByPostedAtDesc();
     boolean existsByExternalApplyUrl(String externalApplyUrl);
     long countBySource(String source);
+    long countBySourceNotAndIsActiveTrue(String source);
 }

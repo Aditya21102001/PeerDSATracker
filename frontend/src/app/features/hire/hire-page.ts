@@ -1,14 +1,16 @@
 import { CommonModule, DatePipe } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import {
+  AgentStatus,
   ApplyAllResult,
   CandidateProfile,
   ExtractedProfile,
   JobApplication,
   JobOpening,
   SaveCandidateProfileRequest,
+  VerifyApplyUrlResult,
 } from '../../core/models/hire.models';
 import { HireService } from '../../core/services/hire.service';
 import { NavigationHistoryService } from '../../core/services/navigation-history.service';
@@ -94,7 +96,17 @@ Current CTC: ₹13 LPA | Expected CTC: ₹24 LPA | Notice Period: 45 days | Pref
 })
 export class HirePage implements OnInit {
   private readonly hire = inject(HireService);
+  private readonly destroyRef = inject(DestroyRef);
   protected readonly nav = inject(NavigationHistoryService);
+
+  private agentAbort: AbortController | null = null;
+
+  protected readonly targetStackCatalog = [
+    { id: 'java', label: 'Java' },
+    { id: 'spring-boot', label: 'Spring Boot' },
+    { id: 'angular', label: 'Angular' },
+    { id: 'microservices', label: 'Microservices' },
+  ] as const;
 
   // Active view tab
   protected readonly activeTab = signal<'jobs' | 'profile' | 'applications'>('jobs');
@@ -131,6 +143,14 @@ export class HirePage implements OnInit {
   protected readonly selectedLocation = signal<string>('ALL');
   protected readonly selectedWorkplace = signal<string>('ALL');
   protected readonly minScoreFilter = signal<number>(0);
+  protected readonly selectedStacks = signal<string[]>(['java', 'spring-boot', 'angular', 'microservices']);
+  protected readonly liveOnlyFilter = signal<boolean>(false);
+
+  // Real-time Opportunity Agent state
+  protected readonly agentStatus = signal<AgentStatus | null>(null);
+  protected readonly agentProgressMessage = signal<string | null>(null);
+  protected readonly verifyingJobId = signal<number | null>(null);
+  protected readonly verifiedUrlResults = signal<Record<number, VerifyApplyUrlResult>>({});
 
   // Editable Profile Draft Form
   protected profileForm: SaveCandidateProfileRequest = {
@@ -184,8 +204,27 @@ export class HirePage implements OnInit {
     const loc = this.selectedLocation();
     const wp = this.selectedWorkplace();
     const minScore = this.minScoreFilter();
+    const liveOnly = this.liveOnlyFilter();
+    const activeStacks = this.selectedStacks();
+    const filterByStack = activeStacks.length > 0 && activeStacks.length < this.targetStackCatalog.length;
 
     return this.jobs().filter((job) => {
+      if (liveOnly && (!job.source || job.source === 'MANUAL')) {
+        return false;
+      }
+
+      if (filterByStack) {
+        const hay = `${job.title} ${job.requiredSkills} ${job.description}`.toLowerCase();
+        const matchesStack = activeStacks.some((stackId) => {
+          if (stackId === 'java') return /\bjava\b(?!\s*script)|\bjvm\b|\bhibernate\b/i.test(hay);
+          if (stackId === 'spring-boot') return /\bspring\s*boot\b|\bspringboot\b|\bspring\s+cloud\b|\bspring\s+framework\b/i.test(hay);
+          if (stackId === 'angular') return /\bangular\b|\bngrx\b|\brxjs\b/i.test(hay);
+          if (stackId === 'microservices') return /\bmicroservices?\b|\bdistributed\s+systems?\b|\bevent-driven\b/i.test(hay);
+          return false;
+        });
+        if (!matchesStack) return false;
+      }
+
       // Search query filter (title, company, skills)
       if (q) {
         const matchesQuery =
@@ -232,6 +271,7 @@ export class HirePage implements OnInit {
   });
 
   ngOnInit(): void {
+    this.destroyRef.onDestroy(() => this.stopOpportunityAgent());
     this.loadAll();
   }
 
@@ -258,6 +298,11 @@ export class HirePage implements OnInit {
 
     this.hire.listApplications().subscribe({
       next: (apps) => this.applications.set(apps),
+    });
+
+    this.hire.getAgentStatus?.().subscribe({
+      next: (status) => this.agentStatus.set(status),
+      error: () => {},
     });
   }
 
@@ -294,17 +339,102 @@ export class HirePage implements OnInit {
    * Note: External corporate portals (Workday/Greenhouse/Taleo) do not accept third-party bot submissions,
    * so the details modal also provides a direct link to the company's official careers URL.
    */
-  protected syncLiveJobs(): void {
+  protected toggleStack(stackId: string): void {
+    const current = this.selectedStacks();
+    if (current.includes(stackId)) {
+      if (current.length === 1) return; // Keep at least one active stack
+      this.selectedStacks.set(current.filter((id) => id !== stackId));
+    } else {
+      this.selectedStacks.set([...current, stackId]);
+    }
+  }
+
+  protected selectAllStacks(): void {
+    this.selectedStacks.set(this.targetStackCatalog.map((s) => s.id));
+  }
+
+  protected stopOpportunityAgent(): void {
+    this.agentAbort?.abort();
+    this.agentAbort = null;
+    this.syncingRealJobs.set(false);
+    this.agentProgressMessage.set(null);
+  }
+
+  protected async syncLiveJobs(): Promise<void> {
+    const stacks = this.selectedStacks();
+    if (typeof this.hire.streamOpportunityAgent !== 'function') {
+      this.syncingRealJobs.set(true);
+      this.hire.syncRealJobs(stacks).subscribe({
+        next: (res) => {
+          this.syncingRealJobs.set(false);
+          this.showToast(res.message, 'success');
+          this.hire.listJobs().subscribe((jobs) => this.jobs.set(jobs));
+        },
+        error: () => {
+          this.syncingRealJobs.set(false);
+          this.showToast('Could not fetch live job feeds. Check internet connection.', 'error');
+        },
+      });
+      return;
+    }
+
+    this.stopOpportunityAgent();
+    const controller = new AbortController();
+    this.agentAbort = controller;
     this.syncingRealJobs.set(true);
-    this.hire.syncRealJobs().subscribe({
+    this.agentProgressMessage.set('Connecting to Greenhouse ATS, Arbeitnow, Remotive, Jobicy & Himalayas…');
+
+    try {
+      for await (const event of this.hire.streamOpportunityAgent(stacks, controller.signal)) {
+        if (controller.signal.aborted) break;
+        if (event.type === 'status') {
+          this.agentProgressMessage.set(event.message);
+        } else if (event.type === 'job') {
+          this.jobs.update((existing) =>
+            existing.some((j) => j.id === event.job.id || j.externalApplyUrl === event.job.externalApplyUrl)
+              ? existing
+              : [event.job, ...existing],
+          );
+        } else if (event.type === 'source_done' && event.found > 0) {
+          this.agentProgressMessage.set(`${event.source}: discovered ${event.found} real-URL match(es)!`);
+        } else if (event.type === 'done') {
+          this.showToast(event.message, 'success');
+          this.hire.listJobs().subscribe((jobs) => this.jobs.set(jobs));
+          this.hire.getAgentStatus?.().subscribe({ next: (s) => this.agentStatus.set(s), error: () => {} });
+        } else if (event.type === 'error') {
+          this.showToast(event.message, 'error');
+        }
+      }
+    } catch (err: unknown) {
+      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        this.showToast('Real-time Opportunity Agent encountered a connection error.', 'error');
+      }
+    } finally {
+      if (this.agentAbort === controller) {
+        this.agentAbort = null;
+      }
+      this.syncingRealJobs.set(false);
+      this.agentProgressMessage.set(null);
+    }
+  }
+
+  protected verifyJobUrl(job: JobOpening): void {
+    if (!this.hire.verifyApplyUrl) return;
+    this.verifyingJobId.set(job.id);
+    this.hire.verifyApplyUrl(job.id).subscribe({
       next: (res) => {
-        this.syncingRealJobs.set(false);
-        this.showToast(res.message, 'success');
-        this.hire.listJobs().subscribe((jobs) => this.jobs.set(jobs));
+        this.verifyingJobId.set(null);
+        this.verifiedUrlResults.update((map) => ({ ...map, [job.id]: res }));
+        if (!res.reachable && (res.statusCode === 404 || res.statusCode === 410)) {
+          this.jobs.update((list) => list.filter((j) => j.id !== job.id));
+          this.showToast(res.message, 'info');
+        } else {
+          this.showToast(res.message, res.reachable ? 'success' : 'error');
+        }
       },
       error: () => {
-        this.syncingRealJobs.set(false);
-        this.showToast('Could not fetch live job feeds. Check internet connection.', 'error');
+        this.verifyingJobId.set(null);
+        this.showToast('Could not verify apply link right now.', 'error');
       },
     });
   }
@@ -666,6 +796,10 @@ export class HirePage implements OnInit {
     if (!job) return 'https://www.linkedin.com/jobs/';
 
     const url = (job.externalApplyUrl || '').trim();
+    // All live Opportunity Agent jobs store a direct external ATS/job-board URL; preserve verbatim.
+    if (job.source && job.source !== 'MANUAL' && url) {
+      return url;
+    }
     // If the URL already targets an opening query or requisition page, use it directly
     if (url && (url.includes('?') || url.includes('#/careers?') || url.includes('/requisitions') || url.includes('/search'))) {
       return url;

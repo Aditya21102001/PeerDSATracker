@@ -77,10 +77,26 @@ public final class HireDtos {
             String deliveryChannel,
             String deliveryReceipt) {}
 
+    public record SyncRealJobsRequest(List<String> stacks) {}
+
     public record SyncRealJobsResult(
             int newlyFetched,
             int totalActive,
             String sourceSummary,
+            String message) {}
+
+    public record AgentStatusDto(
+            Instant lastScanAt,
+            String lastScanSummary,
+            long liveOpeningsCount,
+            List<String> sources,
+            List<String> targetStacks) {}
+
+    public record VerifyApplyUrlResult(
+            Long jobId,
+            String url,
+            boolean reachable,
+            int statusCode,
             String message) {}
 
     public record ApplyAllRequest(Integer minMatchScore) {}

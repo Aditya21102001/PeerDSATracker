@@ -138,14 +138,19 @@
               class="btn-sync-live"
               (click)="syncLiveJobs()"
               [disabled]="syncingRealJobs()"
-              title="Fetch latest verified real tech openings from Arbeitnow & Remotive live APIs"
+              title="Run Opportunity Agent across Greenhouse ATS, Arbeitnow, Remotive, Jobicy & Himalayas"
             >
               @if (syncingRealJobs()) {
-                <span class="spinner-inline"></span> Syncing Real Jobs…
+                <span class="spinner-inline"></span> Agent Scanning Live…
               } @else {
-                🔄 Fetch Live Openings (Arbeitnow & Remotive)
+                🤖 Run Opportunity Agent (Live)
               }
             </button>
+            @if (syncingRealJobs()) {
+              <button type="button" class="btn-extension-badge" (click)="stopOpportunityAgent()">
+                ■ Stop
+              </button>
+            }
 
             <button
               type="button"
@@ -160,8 +165,56 @@
       </div>
     </section>
 
+    @if (agentProgressMessage(); as progressMsg) {
+      <div class="agent-stream-banner" role="status" aria-live="polite">
+        <span class="pulse-dot"></span>
+        <span>{{ progressMsg }}</span>
+      </div>
+    }
+
     <!-- Search & Filter Controls -->
     <section class="filters-panel">
+      <div class="stack-agent-row" aria-label="Target Tech Stack Agent Filters">
+        <span class="filter-label">Target Stacks:</span>
+        <div class="pill-group">
+          <button
+            type="button"
+            class="pill-btn"
+            [class.active]="selectedStacks().length === targetStackCatalog.length"
+            (click)="selectAllStacks()"
+          >
+            All 4 Stacks
+          </button>
+          @for (stack of targetStackCatalog; track stack.id) {
+            <button
+              type="button"
+              class="pill-btn"
+              [class.active]="selectedStacks().includes(stack.id)"
+              [attr.aria-pressed]="selectedStacks().includes(stack.id)"
+              (click)="toggleStack(stack.id)"
+            >
+              {{ stack.label }}
+            </button>
+          }
+        </div>
+
+        <button
+          type="button"
+          class="pill-btn live-only-toggle"
+          [class.active]="liveOnlyFilter()"
+          [attr.aria-pressed]="liveOnlyFilter()"
+          (click)="liveOnlyFilter.set(!liveOnlyFilter())"
+        >
+          ⚡ Live Real URLs Only
+        </button>
+
+        @if (agentStatus(); as status) {
+          <span class="agent-status-meta">
+            {{ status.liveOpeningsCount }} live openings · {{ status.lastScanAt ? 'Last scan ' + (status.lastScanAt | date: 'shortTime') : 'Auto-scans every 30m' }}
+          </span>
+        }
+      </div>
+
       <div class="search-box">
         <span class="search-icon">🔍</span>
         <input
@@ -336,13 +389,31 @@
                 <a
                   [href]="getDirectJobOpeningUrl(job)"
                   target="_blank"
-                  rel="noopener"
-                  class="btn-portal-link"
-                  [title]="'Open official opening search for ' + job.title + ' at ' + job.company"
+                  rel="noopener noreferrer"
+                  class="btn-portal-link btn-direct-url"
+                  [title]="'Apply directly at ' + getDirectJobOpeningUrl(job)"
                   (click)="$event.stopPropagation()"
                 >
-                  Opening ↗
+                  Apply Direct ↗
                 </a>
+
+                @if (job.source && job.source !== 'MANUAL') {
+                  <button
+                    type="button"
+                    class="btn-verify-url"
+                    [disabled]="verifyingJobId() === job.id"
+                    (click)="verifyJobUrl(job); $event.stopPropagation()"
+                    title="Verify apply URL is active right now"
+                  >
+                    @if (verifyingJobId() === job.id) {
+                      Checking…
+                    } @else if (verifiedUrlResults()[job.id]?.reachable) {
+                      ✓ Live
+                    } @else {
+                      Check URL
+                    }
+                  </button>
+                }
 
                 @if (job.isApplied) {
                   <button

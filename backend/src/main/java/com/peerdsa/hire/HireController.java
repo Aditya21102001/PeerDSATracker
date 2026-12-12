@@ -1,5 +1,6 @@
 package com.peerdsa.hire;
 
+import com.peerdsa.hire.HireDtos.AgentStatusDto;
 import com.peerdsa.hire.HireDtos.ApplyAllRequest;
 import com.peerdsa.hire.HireDtos.ApplyAllResult;
 import com.peerdsa.hire.HireDtos.CandidateProfileDto;
@@ -8,9 +9,13 @@ import com.peerdsa.hire.HireDtos.ExtractedProfileDto;
 import com.peerdsa.hire.HireDtos.JobApplicationDto;
 import com.peerdsa.hire.HireDtos.JobOpeningDto;
 import com.peerdsa.hire.HireDtos.SaveCandidateProfileRequest;
+import com.peerdsa.hire.HireDtos.SyncRealJobsRequest;
+import com.peerdsa.hire.HireDtos.VerifyApplyUrlResult;
 import com.peerdsa.user.User;
 import jakarta.validation.Valid;
 import java.util.List;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,15 +27,23 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @RestController
 @RequestMapping("/api/hire")
 public class HireController {
 
     private final HireService hireService;
+    private final OpportunityAgentStreamer agentStreamer;
+
+    @Autowired
+    public HireController(HireService hireService, ObjectProvider<OpportunityAgentStreamer> streamerProvider) {
+        this.hireService = hireService;
+        this.agentStreamer = streamerProvider != null ? streamerProvider.getIfAvailable() : null;
+    }
 
     public HireController(HireService hireService) {
-        this.hireService = hireService;
+        this(hireService, null);
     }
 
     private User requireUser(User user) {
@@ -75,9 +88,38 @@ public class HireController {
     }
 
     @PostMapping("/jobs/sync-real")
-    public HireDtos.SyncRealJobsResult syncRealJobs(@AuthenticationPrincipal User user) {
+    public HireDtos.SyncRealJobsResult syncRealJobs(
+            @AuthenticationPrincipal User user,
+            @RequestBody(required = false) SyncRealJobsRequest body) {
         requireUser(user);
-        return hireService.syncRealJobs();
+        return hireService.syncRealJobs(body != null ? body.stacks() : null);
+    }
+
+    @GetMapping("/agent/status")
+    public AgentStatusDto agentStatus(@AuthenticationPrincipal User user) {
+        requireUser(user);
+        return hireService.getAgentStatus();
+    }
+
+    @PostMapping(value = "/agent/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter streamAgent(
+            @AuthenticationPrincipal User user,
+            @RequestBody(required = false) SyncRealJobsRequest body) {
+        Long userId = requireUser(user).getId();
+        if (agentStreamer == null) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
+                    "Opportunity agent streaming is unavailable");
+        }
+        return agentStreamer.stream(userId, body != null ? body.stacks() : null);
+    }
+
+    @PostMapping("/jobs/{jobId}/verify-url")
+    public VerifyApplyUrlResult verifyUrl(
+            @AuthenticationPrincipal User user,
+            @PathVariable Long jobId) {
+        requireUser(user);
+        return hireService.verifyApplyUrl(jobId);
     }
 
     @PostMapping("/jobs/{jobId}/apply")
